@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ireland Landlord Calculator 2026: Sell Now vs 6-Year Tenancy (RTB Reform) | Ireland House Price Check</title>
+<meta name="description" content="Compare selling your Irish rental property today vs holding under the 1 March 2026 6-year Tenancy of Minimum Duration and 2%/CPI rent cap. Includes €1,000 RPRIR credit and 33% CGT.">
+<link rel="canonical" href="https://yuxinshiu63.github.io/ireland-house-price-check/landlord-2026.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Ireland Landlord Calculator 2026: Sell Now vs 6-Year Tenancy (RTB Reform) | Ireland House Price Check">
+<meta property="og:description" content="Compare selling your Irish rental property today vs holding under the 1 March 2026 6-year Tenancy of Minimum Duration and 2%/CPI rent cap. Includes €1,000 RPRIR credit and 33% CGT.">
+<meta property="og:url" content="https://yuxinshiu63.github.io/ireland-house-price-check/landlord-2026.html">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Ireland Landlord Calculator 2026: Sell Now vs 6-Year Tenancy (RTB Reform) | Ireland House Price Check">
+<meta name="twitter:description" content="Compare selling your Irish rental property today vs holding under the 1 March 2026 6-year Tenancy of Minimum Duration and 2%/CPI rent cap. Includes €1,000 RPRIR credit and 33% CGT.">
+<link rel="stylesheet" href="assets/style.css">
+
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap nav-row">
+    <a class="brand" href="index.html">
+      <span class="brand-mark">IE</span>
+      <span data-en="Ireland House Price Check" data-zh="爱尔兰真实房价核查">Ireland House Price Check</span>
+    </a>
+    <nav class="main-nav">
+      <a href="index.html" data-en="2026 Market Data" data-zh="2026成交数据">2026 Market Data</a>
+      <a href="buyer-costs-2026.html" data-en="Buyer Bid & Costs" data-zh="买家出价与税费">Buyer Bid &amp; Costs</a>
+      <a href="landlord-2026.html" class="active" data-en="Landlord Sell vs Rent" data-zh="房东卖vs留测算">Landlord Sell vs Rent</a>
+      <button id="langToggle" class="lang-btn" type="button" aria-label="Switch language">中文</button>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <section class="hero-compact">
+    <h1 data-en="Ireland 2026 Landlord Decision Tool: Sell Now vs 6-Year Tenancy" data-zh="2026 爱尔兰小房东决策测算：现在卖房 vs 签 6 年新租约">Ireland 2026 Landlord Decision Tool: Sell Now vs 6-Year Tenancy</h1>
+    <p class="lead" data-en="Built directly from the 1 March 2026 Residential Tenancies reforms (gov.ie & rtb.ie) and Revenue.ie 2026 rental tax rules (RPRIR €1,000 credit + 33% CGT) to quantify your real 6-year break-even appreciation rate." data-zh="依据 2026年3月1日生效的爱尔兰住宅租赁改革新规（gov.ie & rtb.ie）与税务局 2026 房东税制（€1,000 RPRIR 减免 + 33% 资本利得税），精确算出继续留房 6 年需要多高的年房价涨幅才能打平现在卖掉。">Built directly from the 1 March 2026 Residential Tenancies reforms (gov.ie &amp; rtb.ie) and Revenue.ie 2026 rental tax rules (RPRIR €1,000 credit + 33% CGT) to quantify your real 6-year break-even appreciation rate.</p>
+  </section>
+  <section class="card calc-card" id="landlord-calc">
+  <div class="card-head">
+    <h2 data-en="2026 Small Landlord Calculator: Sell Now vs 6-Year Tenancy" data-zh="2026 爱尔兰小房东测算：现在卖出 vs 签 6 年新租约继续出租">2026 Small Landlord Calculator: Sell Now vs 6-Year Tenancy</h2>
+    <p class="muted" data-en="Models the 1 March 2026 RTB rules (6-year Tenancy of Minimum Duration + annual rent cap at lower of CPI or 2%), Revenue.ie €1,000 RPRIR credit (2026–2027), and 33% CGT (€1,270 annual exemption). Compares 6-year net wealth across house-price scenarios." data-zh="严格按 2026年3月1日生效的爱尔兰新租房法（6年最低租期 + 每年涨幅上限 2% 或通胀取低值）、税务局 2026–2027 年 €1,000 房东减税额（RPRIR）及 33% 资本利得税（年免税额 €1,270）建模，对比未来 6 年不同房价情景下的税后净资产。">Models the 1 March 2026 RTB rules (6-year Tenancy of Minimum Duration + annual rent cap at lower of CPI or 2%), Revenue.ie €1,000 RPRIR credit (2026–2027), and 33% CGT (€1,270 annual exemption). Compares 6-year net wealth across house-price scenarios.</p>
+  </div>
+  <div class="form-grid">
+    <label><span data-en="Current Market Value (€)" data-zh="房屋当前市价 (€)">Current Market Value (€)</span>
+      <input id="lValue" type="number" min="80000" max="3000000" step="5000" value="450000">
+    </label>
+    <label><span data-en="Original Purchase + Improvement Cost (€)" data-zh="当初买入及合规改造成本 (€)">Original Purchase + Improvement Cost (€)</span>
+      <input id="lOrigCost" type="number" min="20000" max="3000000" step="5000" value="310000">
+    </label>
+    <label><span data-en="Remaining Mortgage Balance (€)" data-zh="剩余房贷本金 (€)">Remaining Mortgage Balance (€)</span>
+      <input id="lMortBal" type="number" min="0" max="2000000" step="5000" value="180000">
+    </label>
+    <label><span data-en="Mortgage Rate (% p.a.)" data-zh="房贷利率 (% / 年)">Mortgage Rate (% p.a.)</span>
+      <input id="lMortRate" type="number" min="0" max="9" step="0.1" value="4.2">
+    </label>
+    <label><span data-en="Remaining Mortgage Term (Years)" data-zh="房贷剩余年限（年）">Remaining Mortgage Term (Years)</span>
+      <input id="lMortYrs" type="number" min="1" max="35" step="1" value="15">
+    </label>
+    <label><span data-en="Starting Monthly Rent (€)" data-zh="首年月租金 (€)">Starting Monthly Rent (€)</span>
+      <input id="lRent" type="number" min="500" max="10000" step="50" value="2300">
+    </label>
+    <label><span data-en="Annual Rent Increase (capped ≤ 2%)" data-zh="年租金涨幅（新规上限 ≤2%）">Annual Rent Increase (capped ≤ 2%)</span>
+      <input id="lRentCap" type="number" min="0" max="2" step="0.2" value="2.0">
+    </label>
+    <label><span data-en="Deductible Annual Costs (Mgmt/Maint/Ins/RTB, €)" data-zh="可抵税年支出（中介/维修/保险/RTB，€）">Deductible Annual Costs (Mgmt/Maint/Ins/RTB, €)</span>
+      <input id="lCosts" type="number" min="0" max="25000" step="200" value="3200">
+    </label>
+    <label><span data-en="Annual LPT (non-deductible, €)" data-zh="房产税 LPT（不可抵税，€/年）">Annual LPT (non-deductible, €)</span>
+      <input id="lLpt" type="number" min="0" max="5000" step="50" value="450">
+    </label>
+    <label><span data-en="Marginal Rental Tax Rate (IT+USC+PRSI, %)" data-zh="房租边际综合税率（个税+USC+PRSI，%）">Marginal Rental Tax Rate (IT+USC+PRSI, %)</span>
+      <select id="lTaxRate">
+        <option value="52">52.0% (40% IT + 8% USC + 4% PRSI — Higher PAYE)</option>
+        <option value="48.5">48.5% (40% IT + 4.5% USC + 4% PRSI)</option>
+        <option value="28.5">28.5% (20% IT + 4.5% USC + 4% PRSI — Standard)</option>
+      </select>
+    </label>
+    <label><span data-en="Agent Fee (% excl. 23% VAT) + Legal (€2,500)" data-zh="卖房中介费（%不含23%税）+律师费€2,500">Agent Fee (% excl. 23% VAT) + Legal (€2,500)</span>
+      <input id="lAgentPct" type="number" min="0.5" max="3.0" step="0.1" value="1.5">
+    </label>
+    <label><span data-en="Alternative After-Tax Return if Sold (% p.a.)" data-zh="若现在卖出，到手现金税后年化理财回报 (%)">Alternative After-Tax Return if Sold (% p.a.)</span>
+      <input id="lAltRate" type="number" min="0" max="10" step="0.25" value="3.5">
+    </label>
+  </div>
+  <div id="landlordOut" class="calc-out" aria-live="polite"></div>
+</section>
+  <section class="card">
+    <h2 data-en="Key 1 March 2026 Rental & Tax Rules (Verified Official Sources)" data-zh="2026年3月1日租房新规与房东税费要点（官方核实）">Key 1 March 2026 Rental &amp; Tax Rules (Verified Official Sources)</h2>
+    <div class="rules-grid">
+      <div class="rule-box">
+        <h3 data-en="6-Year Tenancy & 2% / CPI Cap (RTB.ie)" data-zh="6年最低租期与 2%/通胀限涨（RTB.ie）">6-Year Tenancy &amp; 2% / CPI Cap (RTB.ie)</h3>
+        <p data-en="New private tenancies created from 1 March 2026 carry a 6-year Tenancy of Minimum Duration (TMD). Annual rent reviews are capped nationwide at the lower of CPI or 2%. Resetting to market rent is permitted at the start of a new tenancy (if prior tenant left voluntarily/breached) and at the end of each 6-year cycle (evidenced by 3 similar tenancies from the RTB Rent Register)." data-zh="2026年3月1日起新签私人租约实行 6 年最低租期（TMD），全国统一每年限涨“通胀与 2% 取较低值”。仅在前租客自愿退租/违约重签时、以及每满 6 年周期结束时（须附 RTB 登记册 3 套同类房租金证明）才可重置回市场价。">New private tenancies created from 1 March 2026 carry a 6-year Tenancy of Minimum Duration (TMD). Annual rent reviews are capped nationwide at the lower of CPI or 2%.</p>
+      </div>
+      <div class="rule-box">
+        <h3 data-en="Small Landlord Termination Rules (Gov.ie)" data-zh="小房东解约规则（Gov.ie）">Small Landlord Termination Rules (Gov.ie)</h3>
+        <p data-en="Small landlords (3 or fewer tenancies) may terminate during a 6-year cycle only for financial hardship requiring sale, landlord/close-family occupation, or tenant breach — and at the end of a 6-year cycle for sale, major renovation, or change of use." data-zh="名下租约不超过 3 份的小房东，在 6 年周期内仅限“财务困难被迫卖房”“本人或直系亲属自住”或租客违约时解约；满 6 年周期时可因卖房、大修或改用途收回。">Small landlords (3 or fewer tenancies) may terminate during a 6-year cycle only for financial hardship requiring sale, landlord/close-family occupation, or tenant breach.</p>
+      </div>
+      <div class="rule-box">
+        <h3 data-en="2026–2027 RPRIR Credit & 33% CGT (Revenue.ie)" data-zh="2026–2027 减税额与 33% 利得税（Revenue.ie）">2026–2027 RPRIR Credit &amp; 33% CGT (Revenue.ie)</h3>
+        <p data-en="Individual landlords get up to €1,000 Income Tax credit in 2026 and €1,000 in 2027 (capped at 20% of qualifying rental profit; Income Tax only, not USC/PRSI). Selling an investment property incurs 33% CGT on net chargeable gains above the €1,270 annual exemption (Principal Private Residence Relief reduces CGT proportionally if you previously lived there)." data-zh="个人房东在 2026 与 2027 年每年可享最高 €1,000 个税减免（RPRIR，上限为合规租金利润 20%，不减免 USC/PRSI）。卖投资房超出 €1,270 年免税额的净收益按 33% 缴资本利得税（若曾自住可按比例享自住房免税）。">Individual landlords get up to €1,000 Income Tax credit in 2026 and €1,000 in 2027. Selling an investment property incurs 33% CGT on net gains above €1,270.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <p data-en="Data source: Official Property Services Regulatory Authority (PSRA) Residential Property Price Register (PPR-2025 & PPR-2026, latest sale 2026-12-04). Full-market sales only; VAT-exclusive new builds adjusted +13.5% for apples-to-apples comparison. Tax & tenancy rules verified from Revenue.ie, RTB.ie, Gov.ie, CSO.ie & ECB (Dec 2026)." data-zh="数据来源：爱尔兰房产服务监管局（PSRA）官方成交登记册（PPR-2025 与 PPR-2026，最新成交日期 2026-12-04）。已剔除非市场全价交易，并将不含税新房统一按爱尔兰 13.5% 住宅增值税还原为含税价以便同口径对比。税费与租约规则核对自 Revenue.ie、RTB.ie、Gov.ie、CSO.ie 与欧洲央行（2026年12月）。">Data source: Official Property Services Regulatory Authority (PSRA) Residential Property Price Register (PPR-2025 &amp; PPR-2026, latest sale 2026-12-04). Full-market sales only; VAT-exclusive new builds adjusted +13.5% for apples-to-apples comparison. Tax &amp; tenancy rules verified from Revenue.ie, RTB.ie, Gov.ie, CSO.ie &amp; ECB (Dec 2026).</p>
+    <p class="disclaimer" data-en="Informational statistics & calculators only — not regulated PSRA property advice, mortgage broking, or tax advice. Always verify with a solicitor, Revenue.ie, or RTB.ie." data-zh="本站仅提供官方公开数据统计与测算参考，不构成爱尔兰 PSRA 持牌房产中介意见、央行持牌贷款中介建议或专业税务意见，实际交易请以律师及 Revenue.ie / RTB.ie 为准。">Informational statistics &amp; calculators only — not regulated PSRA property advice, mortgage broking, or tax advice. Always verify with a solicitor, Revenue.ie, or RTB.ie.</p>
+  </div>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

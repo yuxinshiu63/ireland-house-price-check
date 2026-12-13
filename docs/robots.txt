@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://yuxinshiu63.github.io/ireland-house-price-check/sitemap.xml
