@@ -369,13 +369,34 @@
       el.addEventListener('change', renderLandlordCalc);
     });
 
-    // Respect ?area=<slug> URL param on buyer calculator page
+    function fillLandlordArea(slug) {
+      const a = areasBySlug[slug];
+      if (!a) return;
+      const vEl = document.getElementById('lValue');
+      const rEl = document.getElementById('lRent');
+      const cEl = document.getElementById('lOrigCost');
+      if (vEl && a.med26) vEl.value = Math.round(a.med26 / 5000) * 5000;
+      if (cEl && a.med26) cEl.value = Math.round((a.med26 * 0.7) / 5000) * 5000;
+      if (rEl && a.rtb_rent) rEl.value = Math.round(a.rtb_rent / 25) * 25;
+      renderLandlordCalc();
+    }
+
+    const lArea = document.getElementById('lArea');
+    if (lArea) {
+      lArea.addEventListener('change', () => fillLandlordArea(lArea.value));
+    }
+
+    // Respect ?area=<slug> URL param on buyer & landlord calculator pages
     const params = new URLSearchParams(window.location.search);
     const reqArea = params.get('area');
     const bArea = document.getElementById('bArea');
     if (reqArea && bArea && areasBySlug[reqArea]) {
       bArea.value = reqArea;
       document.getElementById('bAsking').value = Math.round(areasBySlug[reqArea].med26 / 5000) * 5000;
+    }
+    if (reqArea && lArea && areasBySlug[reqArea]) {
+      lArea.value = reqArea;
+      fillLandlordArea(reqArea);
     }
   }
 

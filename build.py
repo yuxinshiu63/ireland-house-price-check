@@ -41,6 +41,20 @@ PPR_URLS = {
     2025: "https://www.propertypriceregister.ie/website/npsra/ppr/npsra-ppr.nsf/Downloads/PPR-2025.csv/$FILE/PPR-2025.csv",
     2026: "https://www.propertypriceregister.ie/website/npsra/ppr/npsra-ppr.nsf/Downloads/PPR-2026.csv/$FILE/PPR-2026.csv",
 }
+RIQ02_URL = "https://ws.cso.ie/public/api.restful/PxStat.Data.Cube_API.ReadDataset/RIQ02/JSON-stat/2.0/en"
+
+# Map composite Dublin commuter district labels to their official CSO/RTB RIQ02 sub-area names
+RTB_DISTRICT_SUBAREAS = {
+    "Blackrock / Stillorgan (A94)": ["Blackrock, Dublin", "Stillorgan, Dublin", "Booterstown, Dublin", "Mount Merrion, Dublin", "Monkstown, Dublin"],
+    "Dún Laoghaire / Dalkey (A96)": ["Dun Laoghaire, Dublin", "Dalkey, Dublin", "Glenageary, Dublin", "Killiney, Dublin", "Sandycove, Dublin", "Shankill, Dublin"],
+    "Balbriggan (K32)": ["Balbriggan, Dublin"],
+    "Skerries (K34)": ["Skerries, Dublin"],
+    "Malahide / Donabate (K36)": ["Malahide, Dublin", "Donabate, Dublin", "Portmarnock, Dublin"],
+    "Lusk (K45)": ["Lusk, Dublin"],
+    "Rush (K56)": ["Rush, Dublin"],
+    "Swords (K67)": ["Swords, Dublin"],
+    "Lucan (K78)": ["Lucan, Dublin"],
+}
 
 DUBLIN_ROUTING_MAP = {
     "D6W": "Dublin 6W",
@@ -193,6 +207,136 @@ def classify_signal(yoy: float, ci_lo: float, ci_hi: float, p_val: float, vol_yo
     if yoy <= 0 or vol_yoy <= -8.0:
         return ("sig-cool", "Cooling / Volume Down", "降温/成交缩量")
     return ("sig-flat", "Statistically Flat (p≥0.05)", "横盘拉锯（涨跌不显著）")
+
+
+def load_rtb_rents(refresh: bool) -> tuple[str, dict[str, dict]]:
+    """Fetch official CSO/RTB RIQ02 (Average Monthly Rent) and compute latest-quarter & YoY rents."""
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cache_path = CACHE_DIR / "RIQ02.json"
+    if cache_path.exists() and not refresh and cache_path.stat().st_size > 100_000:
+        d = json.loads(cache_path.read_text(encoding="utf-8"))
+    else:
+        req = urllib.request.Request(RIQ02_URL, headers={"User-Agent": "ireland-house-price-check/1.0"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            raw = resp.read()
+        cache_path.write_bytes(raw)
+        d = json.loads(raw.decode("utf-8"))
+
+    dims, sizes, vals = d["id"], d["size"], d["value"]
+
+    def dim_map(name: str) -> dict[str, int]:
+        cat = d["dimension"][name]["category"]
+        idx, lbl = cat["index"], cat["label"]
+        if isinstance(idx, list):
+            return {lbl[k]: i for i, k in enumerate(idx)}
+        return {lbl[k]: i for k, i in idx.items()}
+
+    t_m, b_m, ty_m, l_m = dim_map(dims[1]), dim_map(dims[2]), dim_map(dims[3]), dim_map(dims[4])
+    quarters = sorted(t_m.keys())
+    latest_q = quarters[-1]
+    prev_yr_q = f"{int(latest_q[:4]) - 1}{latest_q[4:]}"
+    if prev_yr_q not in t_m:
+        prev_yr_q = quarters[-5] if len(quarters) >= 5 else quarters[0]
+
+    b_idx = b_m["All bedrooms"]
+    ty_idx = ty_m["All property types"]
+
+    def gv(q: str, loc: str) -> float | None:
+        if loc not in l_m:
+            return None
+        pos = (((0 * sizes[1] + t_m[q]) * sizes[2] + b_idx) * sizes[3] + ty_idx) * sizes[4] + l_m[loc]
+        return vals[pos]
+
+    # Collect direct entries and Dublin postal district sub-area groups
+    direct_cur = {loc: gv(latest_q, loc) for loc in l_m}
+    direct_prv = {loc: gv(prev_yr_q, loc) for loc in l_m}
+
+    dub_sub_cur: dict[str, list[float]] = defaultdict(list)
+    dub_sub_prv: dict[str, list[float]] = defaultdict(list)
+    for loc, v in direct_cur.items():
+        if ", Dublin " in loc:
+            dist = loc.split(", ")[-1]
+            if v is not None:
+                dub_sub_cur[dist].append(v)
+            pv = direct_prv.get(loc)
+            if pv is not None:
+                dub_sub_prv[dist].append(pv)
+
+    rent_lookup: dict[str, dict] = {}
+
+    def pack(cur_vals: list[float], prv_vals: list[float]) -> dict | None:
+        if not cur_vals:
+            return None
+        med_c = round(statistics.median(cur_vals))
+        med_p = round(statistics.median(prv_vals)) if prv_vals else None
+        yoy = round((med_c - med_p) / med_p * 100.0, 1) if med_p else None
+        return {
+            "rent": med_c,
+            "lo": round(min(cur_vals)),
+            "hi": round(max(cur_vals)),
+            "n_sub": len(cur_vals),
+            "yoy": yoy,
+            "q": latest_q,
+        }
+
+    # Counties & exact location names
+    for loc, v in direct_cur.items():
+        if v is not None and "," not in loc:
+            pv = direct_prv.get(loc)
+            info = pack([v], [pv] if pv is not None else [])
+            if info:
+                rent_lookup[loc] = info
+
+    # Dublin postal districts (Dublin 1..24, Dublin 6W)
+    for dist, cur_vals in dub_sub_cur.items():
+        info = pack(cur_vals, dub_sub_prv.get(dist, []))
+        if info:
+            rent_lookup[dist] = info
+
+    # Composite Dublin commuter districts (A94, A96, K32..K78)
+    for dname, sublocs in RTB_DISTRICT_SUBAREAS.items():
+        cv = [direct_cur[s] for s in sublocs if direct_cur.get(s) is not None]
+        pv = [direct_prv[s] for s in sublocs if direct_prv.get(s) is not None]
+        info = pack(cv, pv)
+        if info:
+            rent_lookup[dname] = info
+
+    return latest_q, rent_lookup
+
+
+def attach_yield(area: dict, rent_info: dict | None) -> None:
+    if not rent_info or not area["med26"]:
+        area.update({
+            "rtb_rent": None, "rtb_lo": None, "rtb_hi": None, "rtb_nsub": 0,
+            "rtb_yoy": None, "rtb_q": None,
+            "gross_yield": None, "net_yield_52": None, "ptr_yrs": None,
+        })
+        return
+    mrent = rent_info["rent"]
+    ann_rent = mrent * 12.0
+    med = float(area["med26"])
+    gross = ann_rent / med * 100.0
+    ptr = med / ann_rent
+    # Estimated unmortgaged 52% higher-rate landlord net yield:
+    # 12% deductible opex (mgmt/maint/ins/RTB), ~0.10% LPT (non-deductible), 52% tax minus €1,000 RPRIR credit (2026-2027)
+    opex = ann_rent * 0.12
+    lpt = max(250.0, min(1200.0, med * 0.001))
+    taxable = max(0.0, ann_rent - opex)
+    rprir = min(1000.0, taxable * 0.20)
+    tax_due = max(0.0, taxable * 0.52 - rprir)
+    net_income = ann_rent - opex - lpt - tax_due
+    net_y = net_income / med * 100.0
+    area.update({
+        "rtb_rent": mrent,
+        "rtb_lo": rent_info["lo"],
+        "rtb_hi": rent_info["hi"],
+        "rtb_nsub": rent_info["n_sub"],
+        "rtb_yoy": rent_info["yoy"],
+        "rtb_q": rent_info["q"],
+        "gross_yield": round(gross, 2),
+        "net_yield_52": round(net_y, 2),
+        "ptr_yrs": round(ptr, 1),
+    })
 
 
 def summarize_area(name: str, kind: str, rows25: list[dict], rows26: list[dict], seed: int) -> dict:
@@ -370,6 +514,7 @@ def top_nav(root_rel: str, active: str) -> str:
     </a>
     <nav class="main-nav">
       <a href="{root_rel}index.html"{cls('home')} data-en="2026 Market Data" data-zh="2026成交数据">2026 Market Data</a>
+      <a href="{root_rel}rental-yield-2026.html"{cls('yield')} data-en="Rental Yield" data-zh="各区租售比">Rental Yield</a>
       <a href="{root_rel}buyer-costs-2026.html"{cls('buyer')} data-en="Buyer Bid & Costs" data-zh="买家出价与税费">Buyer Bid &amp; Costs</a>
       <a href="{root_rel}landlord-2026.html"{cls('landlord')} data-en="Landlord Sell vs Rent" data-zh="房东卖vs留测算">Landlord Sell vs Rent</a>
       <button id="langToggle" class="lang-btn" type="button" aria-label="Switch language">中文</button>
@@ -437,13 +582,27 @@ def buyer_calc_html(areas_for_select: list[dict], default_slug: str = "dublin-15
 </section>"""
 
 
-def landlord_calc_html() -> str:
-    return """<section class="card calc-card" id="landlord-calc">
+def landlord_calc_html(areas_for_select: list[dict] | None = None) -> str:
+    area_select_html = ""
+    if areas_for_select:
+        opts = ['<option value="" data-en="Custom / Manual input" data-zh="自定义手动输入">Custom / Manual input</option>']
+        for a in areas_for_select:
+            if a.get("rtb_rent"):
+                opts.append(
+                    f'<option value="{a["slug"]}">{html.escape(a["name"])} '
+                    f'({fmt_eur(a["med26"])} · {fmt_eur(a["rtb_rent"])}/mo · {a["gross_yield"]:.1f}%)</option>'
+                )
+        area_select_html = (
+            '<label><span data-en="Auto-fill from Area (PSRA + RTB)" data-zh="按地区自动填入官数（成交价+月租）">Auto-fill from Area (PSRA + RTB)</span>'
+            f'<select id="lArea">{"".join(opts)}</select></label>'
+        )
+    return f"""<section class="card calc-card" id="landlord-calc">
   <div class="card-head">
     <h2 data-en="2026 Small Landlord Calculator: Sell Now vs 6-Year Tenancy" data-zh="2026 爱尔兰小房东测算：现在卖出 vs 签 6 年新租约继续出租">2026 Small Landlord Calculator: Sell Now vs 6-Year Tenancy</h2>
     <p class="muted" data-en="Models the 1 March 2026 RTB rules (6-year Tenancy of Minimum Duration + annual rent cap at lower of CPI or 2%), Revenue.ie €1,000 RPRIR credit (2026–2027), and 33% CGT (€1,270 annual exemption). Compares 6-year net wealth across house-price scenarios." data-zh="严格按 2026年3月1日生效的爱尔兰新租房法（6年最低租期 + 每年涨幅上限 2% 或通胀取低值）、税务局 2026–2027 年 €1,000 房东减税额（RPRIR）及 33% 资本利得税（年免税额 €1,270）建模，对比未来 6 年不同房价情景下的税后净资产。">Models the 1 March 2026 RTB rules (6-year Tenancy of Minimum Duration + annual rent cap at lower of CPI or 2%), Revenue.ie €1,000 RPRIR credit (2026–2027), and 33% CGT (€1,270 annual exemption). Compares 6-year net wealth across house-price scenarios.</p>
   </div>
   <div class="form-grid">
+    {area_select_html}
     <label><span data-en="Current Market Value (€)" data-zh="房屋当前市价 (€)">Current Market Value (€)</span>
       <input id="lValue" type="number" min="80000" max="3000000" step="5000" value="450000">
     </label>
@@ -587,11 +746,19 @@ def build_area_page(a: dict, cutoff_str: str) -> str:
         <div class="kpi-val">{a['n26']:,}</div>
         <div class="kpi-sub">2025: {a['n25']:,} ({a['vol_yoy']:+.1f}%)</div>
       </div>
+      {"" if not a.get("rtb_rent") else f'''<div class="kpi">
+        <div class="kpi-label" data-en="Official RTB Rent & Gross Yield ({a['rtb_q']})" data-zh="官方RTB月租与毛租售比 ({a['rtb_q']})">Official RTB Rent &amp; Gross Yield ({a['rtb_q']})</div>
+        <div class="kpi-val">{fmt_eur(a['rtb_rent'])}/mo · {a['gross_yield']:.2f}%</div>
+        <div class="kpi-sub">Est. 52% tax net yield: {a['net_yield_52']:.2f}% · {a['ptr_yrs']:.1f}× yrs rent</div>
+      </div>'''}
     </div>
     <div class="split-bar">
       <div><strong data-en="Second-Hand:" data-zh="二手房：">Second-Hand:</strong> {sh_txt}</div>
       <div><strong data-en="New Build (VAT incl.):" data-zh="新房（含税）：">New Build (VAT incl.):</strong> {nb_txt}</div>
-      <div><a class="btn-primary" href="../buyer-costs-2026.html?area={a['slug']}" data-en="Check a Bid in {html.escape(a['name'])} →" data-zh="测算 {html.escape(a['name'])} 出价与税费 →">Check a Bid in {html.escape(a['name'])} →</a></div>
+      <div class="controls">
+        <a class="btn-primary" href="../buyer-costs-2026.html?area={a['slug']}" data-en="Check a Bid →" data-zh="测算买家出价 →">Check a Bid →</a>
+        <a class="btn-ghost" href="../landlord-2026.html?area={a['slug']}" data-en="Landlord Sell vs Rent →" data-zh="房东卖vs留测算 →">Landlord Sell vs Rent →</a>
+      </div>
     </div>
   </section>
 
@@ -1079,13 +1246,34 @@ main.wrap{padding-top:24px;padding-bottom:48px}
       el.addEventListener('change', renderLandlordCalc);
     });
 
-    // Respect ?area=<slug> URL param on buyer calculator page
+    function fillLandlordArea(slug) {
+      const a = areasBySlug[slug];
+      if (!a) return;
+      const vEl = document.getElementById('lValue');
+      const rEl = document.getElementById('lRent');
+      const cEl = document.getElementById('lOrigCost');
+      if (vEl && a.med26) vEl.value = Math.round(a.med26 / 5000) * 5000;
+      if (cEl && a.med26) cEl.value = Math.round((a.med26 * 0.7) / 5000) * 5000;
+      if (rEl && a.rtb_rent) rEl.value = Math.round(a.rtb_rent / 25) * 25;
+      renderLandlordCalc();
+    }
+
+    const lArea = document.getElementById('lArea');
+    if (lArea) {
+      lArea.addEventListener('change', () => fillLandlordArea(lArea.value));
+    }
+
+    // Respect ?area=<slug> URL param on buyer & landlord calculator pages
     const params = new URLSearchParams(window.location.search);
     const reqArea = params.get('area');
     const bArea = document.getElementById('bArea');
     if (reqArea && bArea && areasBySlug[reqArea]) {
       bArea.value = reqArea;
       document.getElementById('bAsking').value = Math.round(areasBySlug[reqArea].med26 / 5000) * 5000;
+    }
+    if (reqArea && lArea && areasBySlug[reqArea]) {
+      lArea.value = reqArea;
+      fillLandlordArea(reqArea);
     }
   }
 
@@ -1169,6 +1357,13 @@ def main() -> None:
         if len(d26_map[d]) >= 25 and d != "Co. Dublin (Other)":
             districts.append(summarize_area(d, "dublin", d25_map[d], d26_map[d], seed=400 + i))
 
+    rtb_q, rtb_rents = load_rtb_rents(args.refresh)
+    attach_yield(dub, rtb_rents.get("Dublin"))
+    for a in counties:
+        attach_yield(a, rtb_rents.get(a["name"]))
+    for a in districts:
+        attach_yield(a, rtb_rents.get(a["name"]))
+
     all_areas = sorted(districts, key=lambda x: x["yoy"]) + sorted(counties, key=lambda x: x["yoy"])
     areas_for_select = sorted(districts, key=lambda x: x["name"]) + sorted(counties, key=lambda x: x["name"])
 
@@ -1181,13 +1376,18 @@ def main() -> None:
 
     # Compact areas JSON for calculators
     slim_areas = [
-        {k: a[k] for k in ("name", "slug", "kind", "n26", "med26", "p10_26", "q25_26", "q75_26", "p90_26", "yoy", "vol_yoy")}
+        {k: a[k] for k in ("name", "slug", "kind", "n26", "med26", "p10_26", "q25_26", "q75_26", "p90_26", "yoy", "vol_yoy", "rtb_rent", "gross_yield", "net_yield_52", "ptr_yrs")}
         for a in areas_for_select
     ]
     (DATA_DIR / "areas.json").write_text(json.dumps(slim_areas, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     # Area pages
-    urls = [f"{SITE_URL}/", f"{SITE_URL}/buyer-costs-2026.html", f"{SITE_URL}/landlord-2026.html"]
+    urls = [
+        f"{SITE_URL}/",
+        f"{SITE_URL}/rental-yield-2026.html",
+        f"{SITE_URL}/buyer-costs-2026.html",
+        f"{SITE_URL}/landlord-2026.html",
+    ]
     for a in all_areas:
         (AREAS_DIR / f"{a['slug']}.html").write_text(build_area_page(a, cutoff_str), encoding="utf-8")
         urls.append(f"{SITE_URL}/areas/{a['slug']}.html")
@@ -1277,7 +1477,7 @@ def main() -> None:
   </section>
 
   {buyer_calc_html(areas_for_select, "dublin-15")}
-  {landlord_calc_html()}
+  {landlord_calc_html(areas_for_select)}
 </main>
 {site_footer(cutoff_str)}
 <script src="assets/app.js"></script>
@@ -1319,16 +1519,115 @@ def main() -> None:
 </html>"""
     (DOCS / "buyer-costs-2026.html").write_text(buyer_html, encoding="utf-8")
 
+    # Dedicated Rental Yield SEO page (Official RTB RIQ02 Rent ÷ PSRA 2026 Sold Median)
+    yield_areas = sorted([a for a in all_areas if a.get("gross_yield") is not None], key=lambda x: x["gross_yield"], reverse=True)
+    top_y = yield_areas[0]
+    bot_y = yield_areas[-1]
+    dub_y_list = sorted([a for a in districts if a.get("gross_yield") is not None], key=lambda x: x["gross_yield"], reverse=True)
+    yield_rows = []
+    for a in yield_areas:
+        rng_txt = f"{fmt_eur(a['rtb_lo'])}–{fmt_eur(a['rtb_hi'])}" if a["rtb_nsub"] > 1 else "—"
+        ryoy = f"{a['rtb_yoy']:+.1f}%" if a["rtb_yoy"] is not None else "—"
+        yield_rows.append(
+            f'<tr data-kind="{a["kind"]}" data-name="{html.escape(a["name"].lower())}" '
+            f'data-med="{a["med26"]}" data-rent="{a["rtb_rent"]}" data-gross="{a["gross_yield"]}" '
+            f'data-net="{a["net_yield_52"]}" data-ptr="{a["ptr_yrs"]}">'
+            f'<td><a class="area-link" href="areas/{a["slug"]}.html">{html.escape(a["name"])}</a></td>'
+            f'<td class="num">{fmt_eur(a["rtb_rent"])} <span class="muted">({ryoy})</span></td>'
+            f'<td class="num muted">{rng_txt}</td>'
+            f'<td class="num">{fmt_eur(a["med26"])}</td>'
+            f'<td class="num"><strong>{a["gross_yield"]:.2f}%</strong></td>'
+            f'<td class="num {("neg" if a["net_yield_52"] >= 2.5 else "pos")}">{a["net_yield_52"]:.2f}%</td>'
+            f'<td class="num">{a["ptr_yrs"]:.1f} yrs</td>'
+            f'<td><a class="btn-ghost" href="landlord-2026.html?area={a["slug"]}" data-en="Model →" data-zh="测算 →">Model →</a></td>'
+            f"</tr>"
+        )
+    yield_ld = {
+        "@context": "https://schema.org",
+        "@type": "Dataset",
+        "name": f"Ireland Gross & Net Rental Yield by County and Dublin Postcode (RTB {rtb_q} ÷ PSRA 2026)",
+        "description": "Official CSO/RTB average monthly rent divided by official 2026 PSRA median sold house price across all 26 Irish counties and Dublin districts.",
+        "url": f"{SITE_URL}/rental-yield-2026.html",
+    }
+    yield_html = f"""{html_head(f"Ireland Rental Yield by County & Dublin Postcode 2026 (Official RTB ÷ PSRA) | Ireland House Price Check", f"Compare official gross and 52%-tax net rental yields across {len(yield_areas)} Irish counties and Dublin postcodes using CSO/RTB {rtb_q} rents and 2026 PSRA sold prices.", "rental-yield-2026.html", "", yield_ld)}
+<body>
+{top_nav("", "yield")}
+<main class="wrap">
+  <section class="hero-compact">
+    <h1 data-en="Ireland Rental Yield by County & Dublin Postcode (2026)" data-zh="2026 爱尔兰各郡与都柏林邮编官方真实租售比排行">Ireland Rental Yield by County &amp; Dublin Postcode (2026)</h1>
+    <p class="lead" data-en="Combines official CSO/RTB Average Monthly Rents (dataset RIQ02, {rtb_q}) with official 2026 PSRA full-market median sold prices (through {cutoff_str}) across {len(yield_areas)} areas — plus estimated after-tax net yield for a 52% higher-rate Irish landlord." data-zh="将爱尔兰统计局/租赁委员会（CSO/RTB）官方平均月租（数据集 RIQ02，{rtb_q}）与官方 PSRA 2026 全价成交中位价（截至 {cutoff_str}）直接关联，覆盖 {len(yield_areas)} 个地区，并测算高税率（52%）爱尔兰个人房东的税后净收益率。">Combines official CSO/RTB Average Monthly Rents (dataset RIQ02, {rtb_q}) with official 2026 PSRA full-market median sold prices (through {cutoff_str}) across {len(yield_areas)} areas — plus estimated after-tax net yield for a 52% higher-rate Irish landlord.</p>
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label" data-en="Dublin Overall Yield" data-zh="都柏林整体租售比">Dublin Overall Yield</div>
+        <div class="kpi-val">{dub['gross_yield']:.2f}% <span class="muted small">({dub['net_yield_52']:.2f}% net)</span></div>
+        <div class="kpi-sub">RTB {fmt_eur(dub['rtb_rent'])}/mo ÷ PSRA {fmt_eur(dub['med26'])} · {dub['ptr_yrs']:.1f} yrs</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label" data-en="Highest Gross Yield (All Ireland)" data-zh="全爱尔兰最高毛租售比">Highest Gross Yield (All Ireland)</div>
+        <div class="kpi-val">{top_y['gross_yield']:.2f}%</div>
+        <div class="kpi-sub">{html.escape(top_y['name'])} ({fmt_eur(top_y['rtb_rent'])}/mo ÷ {fmt_eur(top_y['med26'])})</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label" data-en="Highest Dublin Postcode Yield" data-zh="都柏林最高毛租售比邮编">Highest Dublin Postcode Yield</div>
+        <div class="kpi-val">{dub_y_list[0]['gross_yield']:.2f}%</div>
+        <div class="kpi-sub">{html.escape(dub_y_list[0]['name'])} ({fmt_eur(dub_y_list[0]['rtb_rent'])}/mo ÷ {fmt_eur(dub_y_list[0]['med26'])})</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label" data-en="Lowest Gross Yield" data-zh="全爱尔兰最低毛租售比">Lowest Gross Yield</div>
+        <div class="kpi-val">{bot_y['gross_yield']:.2f}%</div>
+        <div class="kpi-sub">{html.escape(bot_y['name'])} ({fmt_eur(bot_y['rtb_rent'])}/mo ÷ {fmt_eur(bot_y['med26'])})</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row-between">
+      <h2 data-en="Official Gross & 52%-Tax Net Rental Yield Table" data-zh="全爱尔兰官方毛租售比与 52% 税率房东净收益率对照表">Official Gross &amp; 52%-Tax Net Rental Yield Table</h2>
+      <div class="controls">
+        <button class="btn-ghost active" type="button" data-filter="all" data-en="All ({len(yield_areas)})" data-zh="全部 ({len(yield_areas)})">All ({len(yield_areas)})</button>
+        <button class="btn-ghost" type="button" data-filter="dublin" data-en="Dublin Districts ({len(dub_y_list)})" data-zh="都柏林邮编 ({len(dub_y_list)})">Dublin Districts ({len(dub_y_list)})</button>
+        <button class="btn-ghost" type="button" data-filter="county" data-en="26 Counties ({len(counties)})" data-zh="爱尔兰26郡 ({len(counties)})">26 Counties ({len(counties)})</button>
+        <input id="areaSearch" class="search-input" type="search" placeholder="Search postcode or county…" data-en-ph="Search postcode or county…" data-zh-ph="搜索邮编或郡名…">
+      </div>
+    </div>
+    <p class="muted small" data-en="Methodology: Gross yield = (RTB {rtb_q} monthly rent × 12) ÷ 2026 PSRA median sold price. For Dublin postcodes, RTB rent is the median across official RTB sub-areas (min–max shown to capture neighbourhood variance). Est. Net (52%) assumes an unmortgaged higher-rate individual landlord with 12% deductible operating costs, non-deductible LPT (~0.1%), 52% tax (IT+USC+PRSI), and the €1,000 Revenue.ie RPRIR credit (2026–2027). Click Model → to add your mortgage and compare selling now vs a 6-year tenancy." data-zh="统计口径：毛租售比 =（RTB {rtb_q} 官方月租 × 12）÷ 2026 PSRA 成交中位价。都柏林各邮编取该区全部官方 RTB 子片区的中位数（并列出最低–最高范围反映片区差异）。52% 税后净收益率按无贷款高税率个人房东估算（扣 12% 运营/维修费、不可抵税 LPT、52% 综合税并计入 €1,000 RPRIR 减税额）。点击右侧“测算 →”可带入该区官数并叠加你的剩余房贷测算 6 年卖vs留。">Methodology: Gross yield = (RTB {rtb_q} monthly rent × 12) ÷ 2026 PSRA median sold price. Est. Net (52%) assumes an unmortgaged higher-rate landlord with 12% deductible costs, LPT, 52% tax, and the €1,000 RPRIR credit.</p>
+    <div class="table-wrap">
+      <table class="data-table" id="areasTable">
+        <thead>
+          <tr>
+            <th data-sort="name" data-en="Area ⇅" data-zh="地区 ⇅">Area ⇅</th>
+            <th class="num" data-sort="rent" data-en="RTB Rent/mo (YoY) ⇅" data-zh="RTB月租(同比) ⇅">RTB Rent/mo (YoY) ⇅</th>
+            <th class="num" data-en="Sub-Area Range" data-zh="子片区租金范围">Sub-Area Range</th>
+            <th class="num" data-sort="med" data-en="2026 Sold Median ⇅" data-zh="2026成交中位价 ⇅">2026 Sold Median ⇅</th>
+            <th class="num" data-sort="gross" data-en="Gross Yield ⇅" data-zh="毛租售比 ⇅">Gross Yield ⇅</th>
+            <th class="num" data-sort="net" data-en="Est. Net (52% tax) ⇅" data-zh="52%税后净回报 ⇅">Est. Net (52% tax) ⇅</th>
+            <th class="num" data-sort="ptr" data-en="Price / Annual Rent ⇅" data-zh="回本年数 ⇅">Price / Annual Rent ⇅</th>
+            <th data-en="6-Yr Plan" data-zh="卖vs留">6-Yr Plan</th>
+          </tr>
+        </thead>
+        <tbody>
+          {"".join(yield_rows)}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+{site_footer(cutoff_str)}
+<script src="assets/app.js"></script>
+</body>
+</html>"""
+    (DOCS / "rental-yield-2026.html").write_text(yield_html, encoding="utf-8")
+
     # Dedicated Landlord 2026 SEO page
     landlord_html = f"""{html_head("Ireland Landlord Calculator 2026: Sell Now vs 6-Year Tenancy (RTB Reform) | Ireland House Price Check", "Compare selling your Irish rental property today vs holding under the 1 March 2026 6-year Tenancy of Minimum Duration and 2%/CPI rent cap. Includes €1,000 RPRIR credit and 33% CGT.", "landlord-2026.html", "")}
-<body>
+<body data-areas-json="data/areas.json">
 {top_nav("", "landlord")}
 <main class="wrap">
   <section class="hero-compact">
     <h1 data-en="Ireland 2026 Landlord Decision Tool: Sell Now vs 6-Year Tenancy" data-zh="2026 爱尔兰小房东决策测算：现在卖房 vs 签 6 年新租约">Ireland 2026 Landlord Decision Tool: Sell Now vs 6-Year Tenancy</h1>
     <p class="lead" data-en="Built directly from the 1 March 2026 Residential Tenancies reforms (gov.ie & rtb.ie) and Revenue.ie 2026 rental tax rules (RPRIR €1,000 credit + 33% CGT) to quantify your real 6-year break-even appreciation rate." data-zh="依据 2026年3月1日生效的爱尔兰住宅租赁改革新规（gov.ie & rtb.ie）与税务局 2026 房东税制（€1,000 RPRIR 减免 + 33% 资本利得税），精确算出继续留房 6 年需要多高的年房价涨幅才能打平现在卖掉。">Built directly from the 1 March 2026 Residential Tenancies reforms (gov.ie &amp; rtb.ie) and Revenue.ie 2026 rental tax rules (RPRIR €1,000 credit + 33% CGT) to quantify your real 6-year break-even appreciation rate.</p>
   </section>
-  {landlord_calc_html()}
+  {landlord_calc_html(areas_for_select)}
   <section class="card">
     <h2 data-en="Key 1 March 2026 Rental & Tax Rules (Verified Official Sources)" data-zh="2026年3月1日租房新规与房东税费要点（官方核实）">Key 1 March 2026 Rental &amp; Tax Rules (Verified Official Sources)</h2>
     <div class="rules-grid">
